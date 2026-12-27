@@ -21,11 +21,11 @@
     />
     <meta
       property="og:image"
-      content="https://fanhefeng.github.io/photo-browser/assets/library.png"
+      content="https://fanhefeng.github.io/photo-browser/assets/library-v060.png"
     />
     <meta
       property="og:image:alt"
-      content="Photo Browser 使用公开样片的真实应用画面"
+      content="Photo Browser v0.6.0 界面示例，使用公开样片和隔离测试数据"
     />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href="https://fanhefeng.github.io/photo-browser/" />
@@ -67,7 +67,7 @@
           <a
             class="button primary"
             href="https://github.com/fanhefeng/photo-browser/releases/latest"
-            >下载 M 系列 Mac 版 <span class="ver">v0.5.0</span></a
+            >下载 M 系列 Mac 版 <span class="ver">v0.6.0</span></a
           ><a class="button secondary" href="#install">查看安装说明</a>
         </div>
         <p class="requirements">免费开源 · Apple Silicon · macOS 11 及以上</p>
@@ -79,16 +79,16 @@
       </header>
       <figure class="app-shot">
         <picture
-          ><source srcset="assets/library.webp" type="image/webp" />
+          ><source srcset="assets/library-v060.webp" type="image/webp" />
           <img
-            src="assets/library.png"
-            alt="照片浏览器实际运行画面：左侧分类，右侧显示本地样片缩略图"
-            width="2560"
-            height="1680"
+            src="assets/library-v060.png"
+            alt="照片浏览器 v0.6.0 界面示例：左侧选中照片分类，右侧显示 12 张本地样例的方形缩略图"
+            width="2160"
+            height="1440"
             fetchpriority="high"
         /></picture>
         <figcaption>
-          实际应用画面，使用 Unsplash 公开样片。原文件始终保留在原来的位置。
+          v0.6.0 界面示例：实际前端在隔离浏览器中渲染，使用已授权公开样片的裁切与测试数据；非 macOS 安装包截图。
         </figcaption>
       </figure>
       <section id="features" class="features">
@@ -123,7 +123,7 @@
           <div>
             <dt>浏览留在本机</dt>
             <dd>
-              解析、索引和预览都在本机完成。重扫仅处理新增或变化的文件；经典浅色、奶油贴纸、石墨深色三种外观可选。
+              解析、索引和预览都在本机完成。重扫仅处理新增或变化的文件；经典浅色、奶油贴纸、石墨深色三种外观可选。v0.6.0 使用更克制的工作区，并区分加载、空结果、读取失败和不完整扫描。
             </dd>
           </div>
         </dl>
@@ -143,11 +143,12 @@
             ><source srcset="assets/viewer.webp" type="image/webp" />
             <img
               src="assets/viewer.png"
-              alt="实际大图浏览画面，显示样片和文件详情"
+              alt="较早版本实际大图浏览画面，显示样片和文件详情"
               width="2560"
               height="1680"
               loading="lazy"
           /></picture>
+          <figcaption class="muted">较早版本实际应用画面，仅展示大图与详情功能。</figcaption>
         </figure>
       </section>
       <section id="install" class="install">
@@ -275,7 +276,7 @@
       </section>
     </main>
     <footer>
-      <p>照片浏览器 · Photo Browser <span class="ver">v0.5.0</span></p>
+      <p>照片浏览器 · Photo Browser <span class="ver">v0.6.0</span></p>
       <p>
         <a href="https://github.com/fanhefeng/photo-browser/releases"
           >版本记录</a

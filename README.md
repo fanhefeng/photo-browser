@@ -5,14 +5,16 @@
 🌐 **官网**：<https://fanhefeng.github.io/photo-browser/> · 📦 **下载**：[最新 Release](https://github.com/fanhefeng/photo-browser/releases/latest)
 
 
-![Photo Browser 实际应用画面](site/assets/library.webp)
+![Photo Browser v0.6.0 界面示例](site/assets/library-v060.webp)
+
+图为实际前端使用隔离测试数据的浏览器渲染示例，不是 macOS 安装包截图。
 
 适用于 **Apple Silicon（M 系列）Mac，macOS 11 及以上**。当前没有 Intel、Windows 或 Linux 安装包；暂不支持 RAW。首次安装的系统放行说明见下文。
 
 ## 功能
 
 - **照片 + 视频**：递归扫描，照片识别 JPG/PNG/HEIC/TIFF/WebP 等；视频识别 MP4/MOV/MKV/WebM 等
-- **多维度检索**：按类型（照片/视频）、拍摄时间（年）、相机型号、镜头、格式、是否含 GPS 筛选；按文件名搜索
+- **多维度检索**：按类型（照片/视频）、拍摄时间（年）、相机品牌、格式、是否含 GPS 筛选；按文件名搜索
 - **分类排序**：按拍摄时间 / 文件名 / 文件大小 / 分辨率 / ISO / 焦距 升降序排列
 - **完整元数据详情**：相机、镜头、光圈、快门、ISO、焦距、尺寸、拍摄时间、视频时长、GPS（可一键跳转地图）
 - **看图增强**：照片大图支持滚轮缩放（以光标为锚）、双击放大、拖拽平移、缩放工具条（百分比以原始像素为基准，含 1:1 实际像素按钮，最高 8× 适应尺寸）；放大按目标尺寸从原图重新采样，清晰度与系统「预览」一致；视频可播放并拖动进度

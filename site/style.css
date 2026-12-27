@@ -227,7 +227,7 @@ nav {
 .app-shot img {
   width: 100%;
   height: auto;
-  aspect-ratio: 2560/1680;
+  aspect-ratio: 2160/1440;
   object-fit: cover;
   object-position: top;
 }
@@ -298,6 +298,7 @@ dd {
   object-fit: cover;
   width: 100%;
 }
+.detail-shot figcaption { margin-top: 10px; line-height: 1.6; }
 .steps {
   counter-reset: step;
   margin: 0;
