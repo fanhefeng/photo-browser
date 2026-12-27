@@ -37,6 +37,12 @@ export default function App() {
   const [photos, setPhotos] = useState<MediaItem[]>([]);
   const [facets, setFacets] = useState<Facets | null>(null);
   const [scanning, setScanning] = useState(false);
+  const scanInFlight = useRef(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanIncomplete, setScanIncomplete] = useState(false);
+  const [queryState, setQueryState] = useState<"loading" | "ready" | "failed">("loading");
+  const [queryError, setQueryError] = useState("");
+  const [facetError, setFacetError] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,22 +55,28 @@ export default function App() {
   const [reloadKey, setReloadKey] = useState(0);
   // 侧边栏宽度（可拖拽调整，记忆到 localStorage）
   const [sidebarWidth, setSidebarWidth] = useState(() => {
-    const saved = Number(localStorage.getItem("sidebarWidth"));
-    return saved >= 180 && saved <= 480 ? saved : 240;
+    try {
+      const saved = Number(localStorage.getItem("sidebarWidth"));
+      return saved >= 180 && saved <= 480 ? saved : 224;
+    } catch { return 224; }
   });
   const [resizing, setResizing] = useState(false);
 
   // —— 启动时检测视频工具是否可用，并打印环境/目录信息 ——
   useEffect(() => {
+    let alive = true;
     videoSupport()
       .then(setVideoOk)
       .catch(() => setVideoOk(true));
     appInfo()
-      .then((info) =>
+      .then((info) => {
+        if (!alive) return;
+        // Explicit debug-only smoke test, limited to the marked QA data root.
+        if (import.meta.env.DEV && info.qa_directory) openDirectory(info.qa_directory);
         console.info(
           `[环境] ${info.env}\n数据目录: ${info.data_dir}\n缓存目录: ${info.cache_dir}\n日志目录: ${info.log_dir}\n索引库: ${info.db_path}`
-        )
-      )
+        );
+      })
       .catch(() => {});
     // 同步实际语言给后端，让原生菜单跟随
     setLocale(i18n.language.startsWith("zh") ? "zh" : "en").catch(() => {});
@@ -75,6 +87,7 @@ export default function App() {
     // 原生菜单「设置…」(⌘,) 打开设置弹窗
     const unSettings = listen("open-settings", () => setSettingsOpen(true));
     return () => {
+      alive = false;
       void un.then((f) => f());
       void unSettings.then((f) => f());
     };
@@ -84,35 +97,14 @@ export default function App() {
   useEffect(() => {
     const unlistenProgress = listen<{ done: number; total: number }>(
       "scan-progress",
-      (e) => setProgress(e.payload)
+      (e) => { if (scanInFlight.current) setProgress(e.payload); }
     );
-    const unlistenDone = listen<{
-      processed: number;
-      total_files: number;
-      cancelled: boolean;
-      failed: number;
-      walk_errors: number;
-    }>("scan-done", (e) => {
-      setScanning(false);
-      setProgress(null);
-      setReloadKey((k) => k + 1);
-      const failed = e.payload?.failed ?? 0;
-      const walkErrors = e.payload?.walk_errors ?? 0;
-      const cancelled = e.payload?.cancelled ?? false;
-      // 取消时不提示失败/跳过数（取消的扫描本就不完整）
-      const notices = cancelled
-        ? []
-        : [
-            failed > 0 ? i18n.t("error.filesUnprocessed", { count: failed }) : null,
-            walkErrors > 0 ? i18n.t("error.dirsUnreadable", { count: walkErrors }) : null,
-          ].filter((s): s is string => s !== null);
-      setNotice(notices.length > 0 ? notices.join(" ") : null);
-    });
+    // scan-done arrives before Rust releases the scan lock. The resolved command
+    // carries the same report; only that response can unlock controls and refresh.
     // 查看器窗口里删除了文件：刷新网格（未打开目录时 reloadKey 变化无副作用）
     const unlistenTrashed = listen("media-trashed", () => setReloadKey((k) => k + 1));
     return () => {
       void unlistenProgress.then((f) => f());
-      void unlistenDone.then((f) => f());
       void unlistenTrashed.then((f) => f());
     };
   }, []);
@@ -128,13 +120,21 @@ export default function App() {
     // 可能恰好在这 120ms 内回来，把已清空的新目录重新填成旧照片。
     const myId = ++reqIdRef.current;
     if (!rootPath) return;
-    const timer = window.setTimeout(async () => {
-      const f = { ...filter, root: rootPath ?? undefined };
-      try {
-        const [list, fc] = await Promise.all([
-          queryPhotos(f),
-          getFacets(rootPath ?? undefined),
-        ]);
+    setQueryState("loading");
+    const timer = window.setTimeout(() => {
+      const f = { ...filter, root: rootPath };
+      // Each response owns its own state. Facet/count failure must not discard
+      // successfully loaded media, and a late previous request owns neither.
+      void getFacets(rootPath).then((fc) => {
+        if (myId !== reqIdRef.current) return;
+        setFacets(fc);
+        setFacetError(false);
+      }).catch(() => {
+        if (myId !== reqIdRef.current) return;
+        setFacets(null);
+        setFacetError(true);
+      });
+      void queryPhotos(f).then((list) => {
         if (myId !== reqIdRef.current) return;
         // 大图开着时列表被替换（查看器删除/重扫）：按 id 重定位，
         // 原图已不在则关闭大图——不能让下标静默指向另一张
@@ -148,12 +148,15 @@ export default function App() {
         // 结果被上限截断：必须显式告诉用户还有照片没显示出来，
         // 否则"少了几万张"和"就这么多"在界面上长得一模一样
         setTruncated(list.truncated);
-        setFacets(fc);
-        setError(null);
-      } catch (e) {
+        setQueryState("ready");
+      }).catch((e) => {
         if (myId !== reqIdRef.current) return;
-        setError(i18n.t("error.loadFailed", { msg: String(e) }));
-      }
+        setPhotos([]);
+        setLightboxIndex(null);
+        setTruncated(false);
+        setQueryState("failed");
+        setQueryError(i18n.t("error.loadFailed", { msg: String(e) }));
+      });
     }, 120);
     return () => {
       window.clearTimeout(timer);
@@ -164,7 +167,7 @@ export default function App() {
   // —— 选目录并扫描 ——
   const handleOpen = async () => {
     // 后端拒绝并发扫描；扫描中先切了 rootPath 会造成"新目录 + 空网格 + 报错"的撕裂态
-    if (scanning) return;
+    if (scanInFlight.current) return;
     // onClick 不接管返回的 Promise：这里不自己 catch 的话，选目录失败会变成
     // 一个没人处理的 rejection，用户界面上什么也看不到。
     let dir: string | null;
@@ -179,40 +182,75 @@ export default function App() {
   };
 
   const openDirectory = (dir: string) => {
-    if (scanning) return;
+    if (scanInFlight.current) return;
     ++reqIdRef.current;
     setRootPath(dir);
     setFilter(emptyFilter());
     // 切换目录时清空上一目录的网格/分面与大图，避免短暂残留与误点
     setPhotos([]);
     setFacets(null);
+    setFacetError(false);
+    setQueryState("loading");
     setLightboxIndex(null);
     setTruncated(false);
     startScan(dir, rootPath === null);
   };
 
   const startScan = (dir: string, returnHomeOnError = false) => {
+    if (scanInFlight.current) return;
+    scanInFlight.current = true;
     const scanId = ++scanIdRef.current;
     setError(null);
+    setScanError(null);
+    setScanIncomplete(false);
     setNotice(null);
     setScanning(true);
     setProgress({ done: 0, total: 0 });
-    scanDirectory(dir).then(() => {
-      if (scanId === scanIdRef.current) setRecentFolders(rememberFolder(dir));
+    scanDirectory(dir).then((summary) => {
+      if (scanId !== scanIdRef.current) return;
+      const incomplete = summary.cancelled || summary.walk_errors > 0 || summary.failed > 0;
+      setScanIncomplete(incomplete);
+      if (!incomplete) {
+        setRecentFolders(rememberFolder(dir));
+      }
+      const notices = summary.cancelled
+        ? [i18n.t("error.scanCancelled")]
+        : [
+            summary.failed > 0 ? i18n.t("error.filesUnprocessed", { count: summary.failed }) : null,
+            summary.walk_errors > 0 ? i18n.t("error.dirsUnreadable", { count: summary.walk_errors }) : null,
+          ].filter((s): s is string => s !== null);
+      setNotice(notices.length > 0 ? notices.join(" ") : null);
+      ++reqIdRef.current;
+      setQueryState("loading");
+      setReloadKey((k) => k + 1);
     }).catch((err) => {
       if (scanId !== scanIdRef.current) return;
-      setError(i18n.t("error.scanFailed", { msg: translateBackendError(err) }));
-      setScanning(false);
-      setProgress(null);
+      const message = i18n.t("error.scanFailed", { msg: translateBackendError(err) });
       if (returnHomeOnError) {
+        setError(message);
         ++reqIdRef.current;
         setRootPath(null);
+      } else {
+        setScanError(message);
       }
+    }).finally(() => {
+      if (scanId !== scanIdRef.current) return;
+      scanInFlight.current = false;
+      setScanning(false);
+      setProgress(null);
     });
   };
 
-  const patchFilter = (patch: Partial<Filter>) =>
+  const patchFilter = (patch: Partial<Filter>) => {
+    ++reqIdRef.current;
+    setQueryState("loading");
     setFilter((f) => ({ ...f, ...patch }));
+  };
+  const reload = () => {
+    ++reqIdRef.current;
+    setQueryState("loading");
+    setReloadKey((k) => k + 1);
+  };
   const hasFilters = Boolean(filter.text?.trim() || (filter.group_dim && filter.group_key));
   const clearFilters = () =>
     patchFilter({ text: "", group_dim: undefined, group_key: undefined });
@@ -235,7 +273,7 @@ export default function App() {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       setResizing(false);
-      localStorage.setItem("sidebarWidth", String(lastW));
+      try { localStorage.setItem("sidebarWidth", String(lastW)); } catch { /* keep current session */ }
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -302,11 +340,27 @@ export default function App() {
           <Sidebar
             width={sidebarWidth}
             facets={facets}
+            unavailable={facetError}
+            onRetry={reload}
             filter={filter}
             onChange={patchFilter}
           />
           <div
             className={`resizer ${resizing ? "resizer--active" : ""}`}
+            role="separator"
+            aria-label={t("sidebar.resize")}
+            aria-orientation="vertical"
+            aria-valuemin={180}
+            aria-valuemax={480}
+            aria-valuenow={sidebarWidth}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+              e.preventDefault();
+              const next = Math.min(480, Math.max(180, sidebarWidth + (e.key === "ArrowLeft" ? -16 : 16)));
+              setSidebarWidth(next);
+              try { localStorage.setItem("sidebarWidth", String(next)); } catch { /* keep current session */ }
+            }}
             onMouseDown={(e) => startResize(e.clientX)}
           />
           <main className="content">
@@ -316,7 +370,11 @@ export default function App() {
                 <span className="collection-head__count" role="status" aria-live="polite">
                   {scanning && photos.length === 0
                     ? t("grid.importing")
-                    : t("grid.resultCount", { count: photos.length })}
+                    : queryState === "failed" || scanError
+                      ? t("grid.resultsUnavailable")
+                      : queryState === "loading"
+                        ? t(photos.length === 0 ? "grid.loading" : "grid.updating")
+                        : t(scanIncomplete ? "grid.partialCount" : "grid.resultCount", { count: photos.length })}
                 </span>
               </div>
               {hasFilters && (
@@ -327,9 +385,28 @@ export default function App() {
             </div>
             {scanning && photos.length === 0 ? (
               <Importing progress={progress} onCancel={() => cancelScan().catch(() => {})} />
+            ) : scanError || queryState === "failed" ? (
+              <div className="grid-empty" role="alert">
+                <p className="grid-empty__title">{t("grid.resultsUnavailable")}</p>
+                <span className="grid-empty__hint">{scanError || queryError}</span>
+                <div className="grid-empty__actions">
+                  <button className="btn btn--primary" onClick={scanError ? () => startScan(rootPath) : reload}>
+                    {t("detail.retry")}
+                  </button>
+                  <button className="btn" onClick={handleOpen}>{t("welcome.open")}</button>
+                </div>
+              </div>
+            ) : queryState === "loading" && photos.length === 0 ? (
+              <div className="grid-empty" role="status">{t("grid.loading")}</div>
+            ) : scanIncomplete && photos.length === 0 ? (
+              <div className="grid-empty">
+                <p className="grid-empty__title">{t("grid.incomplete")}</p>
+                <button className="btn" onClick={() => startScan(rootPath)}>{t("toolbar.rescan")}</button>
+              </div>
             ) : (
               <PhotoGrid
                 photos={photos}
+                stale={queryState === "loading"}
                 onSelect={setLightboxIndex}
                 filtered={hasFilters}
                 onResetFilters={clearFilters}

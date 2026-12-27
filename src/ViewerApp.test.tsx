@@ -66,6 +66,15 @@ describe("ViewerApp 删除", () => {
     vi.mocked(viewerTrash).mockReset().mockResolvedValue(undefined);
   });
 
+  it("打开的文件已消失，不展示替代文件，也不能继续执行删除", async () => {
+    vi.mocked(listSiblings).mockRejectedValue("backend.fileUnavailable");
+    render(<ViewerApp />);
+    expect((await screen.findByRole("alert")).textContent).toContain("文件已移动");
+    expect(shownCount()).toBeUndefined();
+    pressDelete();
+    expect(viewerTrash).not.toHaveBeenCalled();
+  });
+
   it("删掉中间一张后停在原位，也就是顺位的下一张", async () => {
     await mountViewer([photo("a.jpg"), photo("b.jpg"), photo("c.jpg")], 1);
     expect(shownName()).toBe("b.jpg");

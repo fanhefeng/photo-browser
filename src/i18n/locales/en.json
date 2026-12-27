@@ -28,6 +28,9 @@
     "mtime": "Date modified"
   },
   "sidebar": {
+    "resize": "Resize library sidebar",
+    "countUnavailable": "Category counts unavailable",
+    "loading": "Loading categories…",
     "notLoaded": "No photos loaded yet",
     "count_one": "{{count}} photo",
     "count_other": "{{count}} photos",
@@ -63,6 +66,12 @@
     "unknown": "Unknown"
   },
   "grid": {
+    "partialCount_other": "{{count}} item(s) (scan incomplete)",
+    "partialCount_one": "{{count}} item(s) (scan incomplete)",
+    "loading": "Loading media…",
+    "updating": "Updating, showing previous results",
+    "resultsUnavailable": "Media unavailable",
+    "incomplete": "Scan incomplete; more media may remain",
     "empty": "No matching photos or videos",
     "emptyHint": "Clear search and category filters to see everything in this folder.",
     "view": "View {{name}}",
@@ -155,6 +164,7 @@
     "installFailed": "Update failed: {{msg}}"
   },
   "error": {
+    "scanCancelled": "Scan cancelled. Results may be incomplete.",
     "loadFailed": "Failed to load photos: {{msg}}",
     "scanFailed": "Scan failed: {{msg}}",
     "tooManyResults": "More than {{n}} photos match — only the first {{n}} are shown. Narrow it down with search or the sidebar groups.",
@@ -167,6 +177,7 @@
     "unknownTime": "Unknown time"
   },
   "backend": {
+    "fileUnavailable": "This file has moved, been deleted, or is unavailable. Reopen the intended file.",
     "scanInProgress": "A scan is already in progress, please wait",
     "notDirectory": "The selected path is not a valid directory",
     "readFailed": "Failed to read the file",

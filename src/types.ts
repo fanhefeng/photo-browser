@@ -28,6 +28,14 @@ export interface MediaItem {
 /** 查询结果。`truncated` 为 true 时 `items.length` 即后端生效的上限——
  *  没有这个标志的话，"命中上限"与"恰好这么多张"在前端无法区分，
  *  超出上限的照片会被静默丢掉而用户毫不知情。 */
+export interface ScanSummary {
+  processed: number;
+  total_files: number;
+  cancelled: boolean;
+  failed: number;
+  walk_errors: number;
+}
+
 export interface QueryResult {
   items: MediaItem[];
   truncated: boolean;

@@ -8,6 +8,7 @@ import { FolderIcon, SearchIcon } from "./icons";
 
 interface Props {
   photos: MediaItem[];
+  stale: boolean;
   onSelect: (index: number) => void;
   filtered: boolean;
   onResetFilters: () => void;
@@ -33,7 +34,7 @@ const gridComponents: GridComponents = {
   ),
 };
 
-export default function PhotoGrid({ photos, onSelect, filtered, onResetFilters, onOpenFolder, onRescan }: Props) {
+export default function PhotoGrid({ photos, stale, onSelect, filtered, onResetFilters, onOpenFolder, onRescan }: Props) {
   const { t } = useTranslation();
   const itemContent = useCallback(
     (index: number) => {
@@ -43,6 +44,7 @@ export default function PhotoGrid({ photos, onSelect, filtered, onResetFilters, 
         <button
           className="cell"
           onClick={() => onSelect(index)}
+          disabled={stale}
           title={p.filename}
           aria-label={t("grid.view", { name: p.filename })}
         >
@@ -77,7 +79,7 @@ export default function PhotoGrid({ photos, onSelect, filtered, onResetFilters, 
         </button>
       );
     },
-    [photos, onSelect, t]
+    [photos, stale, onSelect, t]
   );
 
   if (photos.length === 0) {
@@ -103,6 +105,7 @@ export default function PhotoGrid({ photos, onSelect, filtered, onResetFilters, 
   return (
     <VirtuosoGrid
       className="grid-scroller"
+      aria-busy={stale}
       totalCount={photos.length}
       overscan={600}
       components={gridComponents}

@@ -24,7 +24,7 @@ export const THUMB_MAX = 240;
 
 const DEFAULTS: AppSettings = {
   theme: "light",
-  thumbSize: 168,
+  thumbSize: 152,
   hoverInfo: true,
   autoCheckUpdate: true,
 };

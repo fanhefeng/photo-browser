@@ -106,7 +106,7 @@ package.json 的 version 变化
 
 **单目录语义**：每次扫描只保留当前 root 下的索引，`purge_outside_root` 会清掉其他目录的旧记录及缓存。增量扫描靠 `existing_mtimes`（按 root 限定）比对 mtime 跳过未改动文件。
 
-**扫描的并发与取消**：`AppState.scanning`（`AtomicBool`）拒绝并发扫描；`AppState.cancel`（`Arc<AtomicBool>`）在 rayon 并行循环里被轮询。取消时保留已处理部分，但**跳过删除/清理步骤**（扫描不完整，删除不可靠）。进度通过 `scan-progress`/`scan-done` 事件上报，前端在 `App.tsx` 用 `listen` 订阅。
+**扫描的并发与取消**：`AppState.scanning`（`AtomicBool`）拒绝并发扫描；`AppState.cancel`（`Arc<AtomicBool>`）在 rayon 并行循环里被轮询。取消时保留已处理部分，但**跳过删除/清理步骤**（扫描不完整，删除不可靠）。进度通过 scan-progress 事件上报；scan-done 仍可用于诊断，但只有 scan_directory 命令结算（返回 ScanSummary）才能解除扫描锁并刷新最终结果。取消和部分失败不得冒充成功或确认的空图库。
 
 **查看器模式（"打开方式"进入的独立窗口）**：macOS 冷启动双击文件时 `RunEvent::Opened` **先于 setup** 到达（tao 源码确证的时序），所以路径缓冲 `OpenState` 必须用 `Builder::manage` 在 build 阶段注册，`Opened` 回调只 push 缓冲绝不建窗；setup 依据缓冲是否非空决定开 `viewer` 还是 `main` 窗口。前端 `main.tsx` 按窗口 label 分流渲染 `ViewerApp`/`App`。取件用"拉"模型（`take_pending_open` 命令），事件丢失也不丢路径。查看器不依赖索引：`viewer.rs` 的命令全部以路径为中心（`list_siblings` 自然排序、`viewer_item` 元数据、`viewer_trash` 废纸篓+清索引缓存）。HEIC 等先让 WebView 原生解码，`onError` 才走 `viewer_preview`（sips 全分辨率转码到 `cache/viewer/`，由 `vpreview://` 协议服务，与 previews/ 隔离——后者会被扫描与版本迁移随时清掉）。打开的文件目录通过 `asset_protocol_scope().allow_directory` 动态放行（原始 + canonicalize 双份）。**坑：`capabilities/default.json` 的 `windows` 数组必须包含 `"viewer"`**，否则新窗口没有任何 core 权限（`window.close()`、事件监听、拖窗全部静默失效，自定义命令倒是不受 ACL 管所以看起来"半好半坏"）。dev 下文件关联不生效，用 argv 模拟：`target/debug/photo-browser <文件路径>`。查看器窗口是 Quick Look 式深色玻璃 UI：原生红绿灯用 objc2 `standardWindowButton`+`setHidden` 隐藏（`hide_native_window_buttons`，仅 viewer 窗口），关闭/全屏按钮由前端自绘但行为走原生 API（红绿灯样式无公开定制接口，只能隐藏后仿原生）；全屏检测靠 `onResized`→`isFullscreen()`，全屏时顶栏隐藏、底部浮出玻璃胶囊。
 

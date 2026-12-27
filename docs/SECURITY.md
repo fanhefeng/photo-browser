@@ -1,0 +1,8 @@
+# Security and data boundaries
+
+- All media is local; scan only explicitly selected folders and do not upload original media, local paths, EXIF or GPS data. Website samples must use authorized non-personal assets or labeled synthetic fixtures.
+- SQLite index, media cache and logs are separate from original files. Cancelled or partial operations must not justify unsafely cleaning records. Query scope and path identity must be preserved across directory changes.
+- The independent viewer may intentionally move the selected media file to Trash. Do not silently substitute siblings. Reject absent, unsupported or non-file targets; do not use real Trash as a routine smoke test. Filesystem replacement races are not eliminated by existence/type checks alone.
+- Preview and thumbnail requests use constrained local asset protocols; do not broaden CSP or filesystem permissions for appearance changes. External GPS/reveal actions must handle failure and preserve current item.
+- Development and release data are isolated in normal use. For QA use an explicitly marked new debug root with incognito WebView so test indexing never modifies a real dev/prod index or saved preferences. This root override is compiled out of release builds.
+- Preserve the existing updater signature chain. A tag must match the exact release commit; release and corresponding FFmpeg source assets must exist before the website claims the new download. Do not log or read signing secrets unnecessarily. Minisign updater signatures are not Apple Developer ID signing or notarization. Never present unsigned/disrupted downloads as proven safe.

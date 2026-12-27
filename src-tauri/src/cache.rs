@@ -32,7 +32,22 @@ fn app_dir_name() -> &'static str {
 }
 
 /// 缓存根目录（可再生数据：缩略图/预览图）。例：macOS `~/Library/Caches/<app>`
+/// Disposable, explicitly marked QA root. This override is compiled out of
+/// release builds. Keeping the resolved path in OnceLock avoids per-thumbnail I/O.
+#[cfg(debug_assertions)]
+pub fn qa_root() -> Option<PathBuf> {
+    static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        let root = PathBuf::from(std::env::var_os("PHOTO_BROWSER_QA_ROOT")?);
+        assert!(root.is_absolute() && root.is_dir(), "QA root must be an existing absolute directory");
+        assert_eq!(fs::read_to_string(root.join(".photo-browser-qa")).ok().as_deref(), Some("photo-browser-qa"), "QA root marker required");
+        Some(root)
+    }).clone()
+}
+
 pub fn cache_dir() -> PathBuf {
+    #[cfg(debug_assertions)]
+    if let Some(root) = qa_root() { return root.join("cache"); }
     dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join(app_dir_name())
@@ -40,6 +55,8 @@ pub fn cache_dir() -> PathBuf {
 
 /// 数据根目录（不应被系统清理：SQLite 索引）。例：macOS `~/Library/Application Support/<app>`
 pub fn data_dir() -> PathBuf {
+    #[cfg(debug_assertions)]
+    if let Some(root) = qa_root() { return root.join("data"); }
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join(app_dir_name())
@@ -47,6 +64,8 @@ pub fn data_dir() -> PathBuf {
 
 /// 日志根目录。macOS 用 `~/Library/Logs/<app>`，其余平台放数据目录下的 `logs/`。
 pub fn logs_dir() -> PathBuf {
+    #[cfg(debug_assertions)]
+    if let Some(root) = qa_root() { return root.join("logs"); }
     #[cfg(target_os = "macos")]
     let base = dirs::home_dir()
         .unwrap_or_else(std::env::temp_dir)
