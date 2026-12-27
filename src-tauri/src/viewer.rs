@@ -24,7 +24,7 @@ pub struct SiblingItem {
 #[derive(serde::Serialize)]
 pub struct Siblings {
     pub items: Vec<SiblingItem>,
-    /// 打开的文件在 items 中的下标（找不到时为 0）
+    /// 打开的文件在 items 中的下标（不存在时命令返回错误）
     pub index: usize,
 }
 
@@ -33,79 +33,86 @@ pub struct Siblings {
 /// 同步命令会在主线程内联执行并卡顿 UI。
 #[tauri::command]
 pub async fn list_siblings(path: String) -> Result<Siblings, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let file = PathBuf::from(&path);
-        let dir = file
-            .parent()
-            .ok_or_else(|| "backend.notDirectory".to_string())?;
-        let mut items: Vec<SiblingItem> = std::fs::read_dir(dir)
-            .map_err(|e| e.to_string())?
-            .flatten()
-            .filter_map(|entry| {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with('.') || !entry.file_type().ok()?.is_file() {
-                    return None;
-                }
-                let p = entry.path();
-                let ext = p.extension()?.to_str()?.to_lowercase();
-                if !media::is_media_ext(&ext) {
-                    return None;
-                }
-                Some(SiblingItem {
-                    path: p.to_string_lossy().to_string(),
-                    filename: name,
+    tauri::async_runtime::spawn_blocking(move || read_siblings(path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn read_siblings(path: String) -> Result<Siblings, String> {
+    let file = PathBuf::from(&path);
+    if !file.is_file() || !crate::scan::has_media_ext(&file) {
+        return Err("backend.fileUnavailable".into());
+    }
+    let dir = file
+        .parent()
+        .ok_or_else(|| "backend.notDirectory".to_string())?;
+    let mut items: Vec<SiblingItem> = std::fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            let p = entry.path();
+            let ext = p.extension()?.to_str()?.to_lowercase();
+            if !media::is_media_ext(&ext) {
+                return None;
+            }
+            Some(SiblingItem {
+                path: p.to_string_lossy().to_string(),
+                filename: name,
+                kind: media::kind_for_ext(&ext).into(),
+                ext,
+            })
+        })
+        .collect();
+    items.sort_by(|a, b| natural_cmp(&a.filename, &b.filename));
+
+    // 定位打开的文件：先精确比路径；不一致（符号链接等）再按 canonicalize 比
+    let located = items
+        .iter()
+        .position(|it| it.path == path)
+        .or_else(|| {
+            let canon = file.canonicalize().ok()?;
+            items.iter().position(|it| {
+                Path::new(&it.path).canonicalize().ok().as_deref() == Some(&canon)
+            })
+        });
+    // The requested item may disappear between enumeration and selection.
+    if !file.is_file() { return Err("backend.fileUnavailable".into()); }
+    // 打开的文件被列表过滤掉了（隐藏文件如 .pano.jpg / ._xxx.jpg）：
+    // 单独插入到自然排序位置——绝不能静默回落到第 0 项显示别的文件。
+    let index = match located {
+        Some(i) => i,
+        None if file.is_file() => {
+            let filename = file
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let ext = file
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_lowercase())
+                .unwrap_or_default();
+            let pos = items
+                .partition_point(|it| natural_cmp(&it.filename, &filename) == Ordering::Less);
+            items.insert(
+                pos,
+                SiblingItem {
+                    path: path.clone(),
+                    filename,
                     kind: media::kind_for_ext(&ext).into(),
                     ext,
-                })
-            })
-            .collect();
-        items.sort_by(|a, b| natural_cmp(&a.filename, &b.filename));
-
-        // 定位打开的文件：先精确比路径；不一致（符号链接等）再按 canonicalize 比
-        let located = items
-            .iter()
-            .position(|it| it.path == path)
-            .or_else(|| {
-                let canon = file.canonicalize().ok()?;
-                items.iter().position(|it| {
-                    Path::new(&it.path).canonicalize().ok().as_deref() == Some(&canon)
-                })
-            });
-        // 打开的文件被列表过滤掉了（隐藏文件如 .pano.jpg / ._xxx.jpg）：
-        // 单独插入到自然排序位置——绝不能静默回落到第 0 项显示别的文件。
-        let index = match located {
-            Some(i) => i,
-            None if file.is_file() => {
-                let filename = file
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
-                let ext = file
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| e.to_lowercase())
-                    .unwrap_or_default();
-                let pos = items
-                    .partition_point(|it| natural_cmp(&it.filename, &filename) == Ordering::Less);
-                items.insert(
-                    pos,
-                    SiblingItem {
-                        path: path.clone(),
-                        filename,
-                        kind: media::kind_for_ext(&ext).into(),
-                        ext,
-                    },
-                );
-                pos
-            }
-            // 文件已不存在（打开与列目录之间被删）：保持旧行为回落 0
-            None => 0,
-        };
-        tracing::info!(dir = %dir.display(), count = items.len(), index, "查看器：列出同目录媒体");
-        Ok(Siblings { items, index })
-    })
-    .await
-    .map_err(|e| e.to_string())?
+                },
+            );
+            pos
+        }
+        // Never substitute a neighbouring file for the requested file.
+        None => return Err("backend.fileUnavailable".into()),
+    };
+    tracing::info!(dir = %dir.display(), count = items.len(), index, "查看器：列出同目录媒体");
+    Ok(Siblings { items, index })
 }
 
 /// 单个文件的完整元数据（信息面板用）。不生成缩略图、不写库。
@@ -166,6 +173,9 @@ pub async fn viewer_trash(app: AppHandle, path: String) -> Result<(), String> {
         let path = path.clone();
         move || -> Result<Vec<String>, String> {
             let p = Path::new(&path);
+            if !p.is_file() || !crate::scan::has_media_ext(p) {
+                return Err("backend.fileUnavailable".into());
+            }
             let mut ids = vec![media::media_id(p)];
             if let Ok(canon) = p.canonicalize() {
                 let cid = media::media_id(&canon);
@@ -248,6 +258,22 @@ fn natural_cmp(a: &str, b: &str) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_or_directory_target_never_selects_sibling() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("photo-browser-siblings-{}-{}", std::process::id(), nonce));
+        std::fs::create_dir(&dir).unwrap();
+        let sibling = dir.join("neighbour.jpg");
+        let target = dir.join("missing.jpg");
+        std::fs::write(&sibling, b"test").unwrap();
+        let valid = read_siblings(sibling.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(valid.items[valid.index].path, sibling.to_string_lossy());
+        assert_eq!(read_siblings(target.to_string_lossy().into_owned()).err().as_deref(), Some("backend.fileUnavailable"));
+        std::fs::create_dir(&target).unwrap();
+        assert_eq!(read_siblings(target.to_string_lossy().into_owned()).err().as_deref(), Some("backend.fileUnavailable"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn natural_numeric_runs() {

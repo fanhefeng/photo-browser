@@ -3,10 +3,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { Facets, MediaItem, QueryResult } from "./types";
+import type { Facets, MediaItem, QueryResult, ScanSummary } from "./types";
 
-// 事件监听器留个登记簿，测试才能把 scan-done 这类后端事件真的送达前端。
-// 不送的话 App 会一直卡在扫描态，工具栏显示进度条而非搜索框。
+// 留事件登记簿用于模拟扫描提前结束事件、进度及 viewer 删除。
+const summary = (patch: Partial<ScanSummary> = {}): ScanSummary => ({
+  processed: 0, total_files: 0, cancelled: false, failed: 0, walk_errors: 0, ...patch,
+});
 const { listeners } = vi.hoisted(() => ({
   listeners: new Map<string, (e: { payload: unknown }) => void>(),
 }));
@@ -28,7 +30,7 @@ vi.mock("./api", () => ({
   queryPhotos: vi.fn(),
   getFacets: vi.fn(),
   pickDirectory: vi.fn(),
-  scanDirectory: vi.fn().mockResolvedValue(0),
+  scanDirectory: vi.fn(),
   cancelScan: vi.fn().mockResolvedValue(undefined),
   videoSupport: vi.fn().mockResolvedValue(true),
   appInfo: vi.fn().mockResolvedValue({}),
@@ -103,9 +105,7 @@ async function openFolder(first: QueryResult) {
   vi.mocked(queryPhotos).mockResolvedValue(first);
   render(<App />);
   fireEvent.click(screen.getByText("打开文件夹"));
-  // 后端扫完才会退出扫描态，工具栏这时才从进度条切回搜索框
-  await waitFor(() => expect(listeners.has("scan-done")).toBe(true));
-  emit("scan-done", { processed: first.items.length, cancelled: false, failed: 0, walk_errors: 0 });
+  // Rust 命令结算而非 scan-done 事件标志扫描就绪。
   await screen.findByTestId("grid");
   await waitFor(() => expect(grid()).toBe(first.items.map((p) => p.filename).join(",")));
   await screen.findByPlaceholderText("按文件名搜索…");
@@ -115,10 +115,10 @@ async function openFolder(first: QueryResult) {
 describe("App 查询编排", () => {
   beforeEach(() => {
     clearRecentFolders();
-    vi.mocked(getFacets).mockResolvedValue(emptyFacets);
+    vi.mocked(getFacets).mockReset().mockResolvedValue(emptyFacets);
     vi.mocked(queryPhotos).mockReset();
     vi.mocked(pickDirectory).mockReset();
-    vi.mocked(scanDirectory).mockReset().mockResolvedValue(0);
+    vi.mocked(scanDirectory).mockReset().mockResolvedValue(summary());
   });
 
   it("最近目录可以直接重新打开而不再弹出目录选择", async () => {
@@ -131,14 +131,14 @@ describe("App 查询编排", () => {
   });
 
   it("新目录只在扫描成功后进入最近记录，卸载后不写迟到的结果", async () => {
-    let finish!: (count: number) => void;
+    let finish!: (report: ScanSummary) => void;
     vi.mocked(pickDirectory).mockResolvedValue("/Pictures/新目录");
     vi.mocked(scanDirectory).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     const view = render(<App />);
     fireEvent.click(screen.getByText("打开文件夹"));
     await waitFor(() => expect(scanDirectory).toHaveBeenCalledWith("/Pictures/新目录"));
     expect(readRecentFolders()).toEqual([]);
-    await act(async () => { finish(0); });
+    await act(async () => { finish(summary()); });
     expect(readRecentFolders()).toEqual(["/Pictures/新目录"]);
     view.unmount();
 
@@ -147,7 +147,7 @@ describe("App 查询编排", () => {
     fireEvent.click(screen.getByText("打开文件夹"));
     await waitFor(() => expect(scanDirectory).toHaveBeenCalledTimes(2));
     next.unmount();
-    await act(async () => { finish(0); });
+    await act(async () => { finish(summary()); });
     expect(readRecentFolders()).toEqual([]);
   });
 
@@ -226,6 +226,7 @@ describe("App 查询编排", () => {
     fireEvent.change(screen.getByPlaceholderText("按文件名搜索…"), { target: { value: "x" } });
     await waitFor(() => expect(queryPhotos).toHaveBeenCalledTimes(1));
     vi.mocked(pickDirectory).mockResolvedValue("/new-folder");
+    vi.mocked(scanDirectory).mockImplementationOnce(() => new Promise(() => {}));
     await act(async () => { fireEvent.click(screen.getByText("打开", { exact: true })); });
     await act(async () => { releaseSlow(result(["stale"], true)); });
 
@@ -277,6 +278,66 @@ describe("App 查询编排", () => {
   it("没截断就不打扰用户", async () => {
     await openFolder(result(["a", "b"], false));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("scan-done 提前到达时不能启动其他扫描，命令结算后自动刷新", async () => {
+    let finish!: (report: ScanSummary) => void;
+    vi.mocked(pickDirectory).mockResolvedValue("/lib");
+    vi.mocked(queryPhotos).mockResolvedValue(result(["a"]));
+    vi.mocked(scanDirectory).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<App />);
+    fireEvent.click(screen.getByText("打开文件夹"));
+    const open = await screen.findByRole("button", { name: "打开" });
+    emit("scan-done", summary({ processed: 1 }));
+    expect((open as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(open);
+    expect(scanDirectory).toHaveBeenCalledTimes(1);
+    expect(readRecentFolders()).toEqual([]);
+    await act(async () => { finish(summary({ processed: 1 })); });
+    await waitFor(() => expect(grid()).toBe("a.jpg"));
+    expect((open as HTMLButtonElement).disabled).toBe(false);
+    expect(readRecentFolders()).toEqual(["/lib"]);
+  });
+
+  it("取消扫描不写最近目录，移除横幅后仍不把未知范围显示为空图库", async () => {
+    vi.mocked(pickDirectory).mockResolvedValue("/lib");
+    vi.mocked(queryPhotos).mockResolvedValue(result([]));
+    vi.mocked(scanDirectory).mockResolvedValueOnce(summary({ cancelled: true }));
+    render(<App />);
+    fireEvent.click(screen.getByText("打开文件夹"));
+    expect(await screen.findByText("扫描未完成，可能还有未读取的媒体")).toBeTruthy();
+    const banner = screen.getByRole("alert");
+    fireEvent.click(banner.querySelector("button")!);
+    expect(screen.getByText("扫描未完成，可能还有未读取的媒体")).toBeTruthy();
+    expect(readRecentFolders()).toEqual([]);
+    expect(screen.queryByText("这个文件夹还没有可浏览的照片或视频")).toBeNull();
+  });
+
+  it("分类数量失败不丢成功的媒体列表，并提供恢复入口", async () => {
+    vi.mocked(getFacets).mockRejectedValue(new Error("count unavailable"));
+    await openFolder(result(["a"]));
+    expect(grid()).toBe("a.jpg");
+    expect(screen.getByText("分类数量暂不可用")).toBeTruthy();
+    vi.mocked(getFacets).mockResolvedValue({ total: 1, groups: [] });
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => {
+      expect(screen.queryByText("分类数量暂不可用")).toBeNull();
+      expect(screen.getByRole("button", { name: /^全部媒体\s*1$/ })).toBeTruthy();
+    });
+    expect(grid()).toBe("a.jpg");
+  });
+
+  it("列表读取失败不在新标题下继续展示旧照片或虚假的空结果，重试后恢复", async () => {
+    await openFolder(result(["a"]));
+    vi.mocked(queryPhotos).mockRejectedValue(new Error("list unavailable"));
+    fireEvent.change(screen.getByPlaceholderText("按文件名搜索…"), { target: { value: "b" } });
+    expect(screen.getByText("正在更新，暂显示上次结果")).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toContain("list unavailable");
+    expect(screen.queryByLabelText("查看 a.jpg")).toBeNull();
+    expect(screen.queryByText("没有符合条件的照片或视频")).toBeNull();
+    vi.mocked(queryPhotos).mockResolvedValue(result(["b"]));
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(grid()).toBe("b.jpg"));
   });
 
   it("清除筛选同时恢复搜索和分类，并保留排序选择", async () => {

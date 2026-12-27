@@ -28,6 +28,9 @@
     "mtime": "修改时间"
   },
   "sidebar": {
+    "resize": "调整分类侧栏宽度",
+    "countUnavailable": "分类数量暂不可用",
+    "loading": "正在读取分类…",
     "notLoaded": "尚未加载照片",
     "count_other": "{{count}} 张",
     "showAll": "显示全部",
@@ -62,6 +65,12 @@
     "unknown": "未知"
   },
   "grid": {
+    "partialCount_other": "{{count}} 个项目（扫描未完成）",
+    "partialCount_one": "{{count}} 个项目（扫描未完成）",
+    "loading": "正在读取媒体…",
+    "updating": "正在更新，暂显示上次结果",
+    "resultsUnavailable": "暂时无法显示媒体",
+    "incomplete": "扫描未完成，可能还有未读取的媒体",
     "empty": "没有符合条件的照片或视频",
     "emptyHint": "清除搜索与分类筛选，查看当前文件夹的全部内容。",
     "view": "查看 {{name}}",
@@ -153,6 +162,7 @@
     "installFailed": "更新失败：{{msg}}"
   },
   "error": {
+    "scanCancelled": "扫描已取消，当前结果可能不完整。",
     "loadFailed": "加载照片失败：{{msg}}",
     "scanFailed": "扫描失败：{{msg}}",
     "tooManyResults": "符合条件的照片超过 {{n}} 张，当前只显示了前 {{n}} 张。请用搜索或左侧分组缩小范围。",
@@ -165,6 +175,7 @@
     "unknownTime": "未知时间"
   },
   "backend": {
+    "fileUnavailable": "文件已移动、删除或不再可用，请重新选择原文件。",
     "scanInProgress": "已有扫描正在进行，请稍候",
     "notDirectory": "所选路径不是有效目录",
     "readFailed": "读取文件失败",

@@ -15,8 +15,13 @@
   color-scheme: light;
 
   /* 表面层次：窗口底与白色画布分层，避免并列面板重复投影 */
-  --surface: #ffffff; /* 面板实底（侧栏 + 内容） */
-  --bg: #f5f6f8; /* 窗口底 */
+  --surface: #ffffff; /* 工作画布实底 */
+  --bg: #f3f3f4; /* 窗口底 */
+  --sidebar: #f0f0f1;
+  --selection: #e2e4e7;
+  --primary: #30343b;
+  --primary-hover: #454950;
+  --primary-ink: #fff;
   --bg-elev: var(--surface); /* 控件背景 */
   --bg-elev2: var(--surface); /* 输入/下拉背景 */
   --control-bg: rgba(0, 0, 0, 0.04);
@@ -29,9 +34,9 @@
   --hairline: rgba(0, 0, 0, 0.07);
 
   /* 文本（Apple 近黑 + 灰阶，均达 WCAG AA） */
-  --text: #1d1d1f;
-  --text-dim: #59616e;
-  --text-faint: #69717e;
+  --text: #202124;
+  --text-dim: #62666d;
+  --text-faint: #676b72;
   --on-accent: #fff;
 
   /* 品牌色：Apple 系统蓝（--accent-rgb 供 rgba() 复用） */
@@ -72,6 +77,11 @@
 
   --surface: #fff8eb; /* 相纸奶白（icon 前景相纸） */
   --bg: #f3ead7; /* 奶油底（icon 背景渐变中值） */
+  --sidebar: #f5ecdb;
+  --selection: #e6dac4;
+  --primary: #4d4035;
+  --primary-hover: #655445;
+  --primary-ink: #fff8eb;
   --bg-elev: var(--surface);
   --bg-elev2: var(--surface);
   --control-bg: rgba(46, 38, 32, 0.05);
@@ -123,8 +133,13 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --surface: #1f1f21;
-  --bg: #161618;
+  --surface: #1e2024;
+  --bg: #25262a;
+  --sidebar: #292b30;
+  --selection: #41444a;
+  --primary: #e2e4e7;
+  --primary-hover: #f5f5f7;
+  --primary-ink: #202124;
   --bg-elev: var(--surface);
   --bg-elev2: var(--surface);
   --control-bg: rgba(255, 255, 255, 0.06);

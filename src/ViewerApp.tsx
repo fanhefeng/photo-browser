@@ -51,6 +51,9 @@ export default function ViewerApp() {
   const [detail, setDetail] = useState<MediaItem | null>(null);
   // empty = 目录里没有可显示的文件；error = 操作失败的提示文案，二者语义分开
   const [empty, setEmpty] = useState(false);
+  const [opening, setOpening] = useState(true);
+  const openingRef = useRef(true);
+  const [openRevision, setOpenRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   // 1:1（实际像素）对应的 scale；由 ViewerStage 在图片加载/窗口变化时上报
   const [scale100, setScale100] = useState<number | null>(null);
@@ -83,17 +86,31 @@ export default function ViewerApp() {
   // 打开（或切换到）一个文件：重建兄弟列表并定位
   const openFile = useCallback(async (path: string) => {
     const seq = ++openSeq.current;
+    openingRef.current = true;
+    setOpening(true);
+    setError(null);
+    setItems([]);
+    itemsRef.current = [];
+    setIndex(0);
+    setDetail(null);
+    setEmpty(false);
     try {
       const s = await listSiblings(path);
       if (seq !== openSeq.current) return; // 过期响应，用户已打开了别的文件
       detailCache.current.clear();
       setItems(s.items);
+      setOpenRevision(seq);
       setIndex(s.index);
       setEmpty(s.items.length === 0);
       setError(null);
     } catch (e) {
       if (seq !== openSeq.current) return;
       setError(translateBackendError(e));
+    } finally {
+      if (seq === openSeq.current) {
+        openingRef.current = false;
+        setOpening(false);
+      }
     }
   }, []);
 
@@ -167,10 +184,12 @@ export default function ViewerApp() {
   // —— 删除：移废纸篓，跳到下一张；删空则关窗 ——
   const handleTrash = useCallback(async () => {
     const cur = itemsRef.current[indexRef.current];
-    if (!cur || trashing.current) return;
+    if (!cur || trashing.current || openingRef.current) return;
+    const owner = openSeq.current;
     trashing.current = true;
     try {
       await viewerTrash(cur.path);
+      if (owner !== openSeq.current) return;
       detailCache.current.delete(cur.path);
       // await 期间用户可能已导航：按路径重新定位被删项，别用捕获时的下标
       const latest = itemsRef.current;
@@ -186,7 +205,7 @@ export default function ViewerApp() {
       setIndex((i) => Math.min(i > pos ? i - 1 : i, next.length - 1));
       setError(null);
     } catch {
-      setError(t("viewer.trashFailed"));
+      if (owner === openSeq.current) setError(t("viewer.trashFailed"));
     } finally {
       trashing.current = false;
     }
@@ -197,8 +216,8 @@ export default function ViewerApp() {
     const onKey = (e: KeyboardEvent) => {
       // 焦点在视频控件上时，方向键留给播放器做快进/快退
       const onVideo = (e.target as HTMLElement | null)?.tagName === "VIDEO";
-      if (e.key === "ArrowLeft" && !onVideo) setIndex((i) => Math.max(0, i - 1));
-      else if (e.key === "ArrowRight" && !onVideo)
+      if (e.key === "ArrowLeft" && !onVideo && items.length > 0) setIndex((i) => Math.max(0, i - 1));
+      else if (e.key === "ArrowRight" && !onVideo && items.length > 0)
         setIndex((i) => Math.min(items.length - 1, i + 1));
       else if (e.key === "i" || e.key === "I") setShowInfo((v) => !v);
       // !e.repeat：按住不放会以系统重复率连发 keydown，每次上一个删除完成后
@@ -230,14 +249,16 @@ export default function ViewerApp() {
     let alive = true;
     viewerItem(current.path)
       .then((item) => {
-        detailCache.current.set(current.path, item);
-        if (alive) setDetail(item);
+        if (alive) {
+          detailCache.current.set(current.path, item);
+          setDetail(item);
+        }
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [showInfo, current?.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showInfo, current?.path, openRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 相邻照片预热（WebView 会缓存 asset 响应，切换即显）
   useEffect(() => {
@@ -250,9 +271,11 @@ export default function ViewerApp() {
     label: string,
     onClick: () => void,
     icon: React.ReactNode,
-    active = false
+    active = false,
+    disabled = false
   ) => (
     <button
+      disabled={disabled}
       className={`gbtn ${active ? "gbtn--active" : ""}`}
       onClick={onClick}
       aria-label={label}
@@ -285,12 +308,12 @@ export default function ViewerApp() {
           )}
 
           {!current ? (
-            <div className="media-error">{error ?? (empty ? t("viewer.empty") : "")}</div>
+            <div className="media-error" role={error ? "alert" : "status"}>{error ?? (opening ? t("grid.loading") : empty ? t("viewer.empty") : "")}</div>
           ) : current.kind === "video" ? (
-            <VideoStage key={current.path} src={videoSrc(current.path)} />
+            <VideoStage key={openRevision + ":" + current.path} src={videoSrc(current.path)} />
           ) : (
             <ViewerStage
-              key={current.path}
+              key={openRevision + ":" + current.path}
               item={current}
               zoomCtl={zoomCtl}
               scale100={scale100}
@@ -359,8 +382,8 @@ export default function ViewerApp() {
             )}
           </div>
           <div className="viewer__actions" onMouseDown={(e) => e.stopPropagation()}>
-            {glassBtn(t("viewer.info"), () => setShowInfo((v) => !v), <InfoIcon size={16} />, showInfo)}
-            {glassBtn(t("viewer.trash"), handleTrash, <TrashIcon size={16} />)}
+            {glassBtn(t("viewer.info"), () => setShowInfo((v) => !v), <InfoIcon size={16} />, showInfo, !current || opening)}
+            {glassBtn(t("viewer.trash"), handleTrash, <TrashIcon size={16} />, false, !current || opening)}
           </div>
         </div>
       )}

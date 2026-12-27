@@ -63,10 +63,21 @@ fn until_cancelled<'a, I: Iterator + 'a>(mut iter: I, cancel: &'a AtomicBool)
     })
 }
 
+/// Command settlement is authoritative: scan-done is emitted before the lock is
+/// released, so UI must not accept a new scan on the event alone.
+#[derive(Clone, serde::Serialize)]
+pub struct ScanSummary {
+    processed: usize,
+    total_files: usize,
+    cancelled: bool,
+    failed: usize,
+    walk_errors: usize,
+}
+
 /// 扫描一个目录：增量解析元数据、生成缩略图/封面、写入索引，过程中发送进度事件。
 /// 拒绝并发扫描；可通过 `cancel_scan` 中断。
 #[tauri::command]
-pub async fn scan_directory(app: AppHandle, path: String) -> Result<usize, String> {
+pub async fn scan_directory(app: AppHandle, path: String) -> Result<ScanSummary, String> {
     {
         let state = app.state::<AppState>();
         if state.scanning.swap(true, Ordering::SeqCst) {
@@ -88,7 +99,7 @@ pub fn cancel_scan(state: State<AppState>) {
     state.cancel.store(true, Ordering::SeqCst);
 }
 
-fn scan_impl(app: AppHandle, root: String) -> Result<usize, String> {
+fn scan_impl(app: AppHandle, root: String) -> Result<ScanSummary, String> {
     tracing::info!(root = %root, "扫描开始");
     // 守卫：root 必须是目录。否则没有路径以 "<root>/" 开头，
     // purge_outside_root 会把整库都当作“目录外”删光。
@@ -136,11 +147,12 @@ fn scan_impl(app: AppHandle, root: String) -> Result<usize, String> {
     // Enumeration can take a long time on large or remote volumes. A partial list must
     // never drive missing-file cleanup, cache pruning, or a new round of metadata I/O.
     if cancel.load(Ordering::Relaxed) {
-        let _ = app.emit("scan-done", json!({
-            "processed": 0, "total_files": files.len(), "cancelled": true,
-            "failed": 0, "walk_errors": error_paths.len() + unscoped_errors,
-        }));
-        return Ok(0);
+        let summary = ScanSummary {
+            processed: 0, total_files: files.len(), cancelled: true,
+            failed: 0, walk_errors: error_paths.len() + unscoped_errors,
+        };
+        let _ = app.emit("scan-done", &summary);
+        return Ok(summary);
     }
 
     // 2. 增量：跳过 mtime 未变、且缩略图仍在的文件（仅看当前 root 目录下的已有记录）
@@ -253,18 +265,16 @@ fn scan_impl(app: AppHandle, root: String) -> Result<usize, String> {
         tracing::warn!(failed, total, "部分文件处理失败（详见日志）");
     }
     tracing::info!(processed = items.len(), cancelled, failed, "扫描完成");
-    let _ = app.emit(
-        "scan-done",
-        json!({
-            "processed": items.len(),
-            "total_files": files.len(),
-            "cancelled": cancelled,
-            "failed": failed,
-            // 遍历出错的项目数：不可读子树的清理被跳过，前端要让用户知道
-            "walk_errors": walk_errors,
-        }),
-    );
-    Ok(items.len())
+    let summary = ScanSummary {
+        processed: items.len(),
+        total_files: files.len(),
+        cancelled,
+        failed,
+        // 遍历出错的项目数：不可读子树的清理被跳过，前端要让用户知道
+        walk_errors,
+    };
+    let _ = app.emit("scan-done", &summary);
+    Ok(summary)
 }
 
 #[cfg(test)]

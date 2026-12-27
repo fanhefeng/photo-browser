@@ -125,14 +125,16 @@ pub(crate) fn allow_asset_tree(app: &AppHandle, dir: &Path) {
 
 /// 主浏览器窗口。红绿灯下移对齐工具栏中心；配色全部由前端 CSS 控制。
 fn create_main_window<M: Manager<tauri::Wry>>(manager: &M) -> tauri::Result<()> {
-    WebviewWindowBuilder::new(manager, "main", WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(manager, "main", WebviewUrl::App("index.html".into()))
         .title("照片浏览器")
         .inner_size(1280.0, 840.0)
         .min_inner_size(880.0, 560.0)
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(LogicalPosition::new(20.0, 22.0))
-        .build()?;
+        .traffic_light_position(LogicalPosition::new(20.0, 22.0));
+    #[cfg(debug_assertions)]
+    let builder = if cache::qa_root().is_some() { builder.incognito(true) } else { builder };
+    builder.build()?;
     Ok(())
 }
 
@@ -161,15 +163,17 @@ fn hide_native_window_buttons(window: &tauri::WebviewWindow) {
 /// 深色主题 + 深色底：配合前端的 Liquid Glass 深色视觉，避免启动白闪；
 /// 原生红绿灯隐藏，由前端自绘 Quick Look 式关闭/全屏按钮（原生全屏行为不变）。
 fn create_viewer_window<M: Manager<tauri::Wry>>(manager: &M) -> tauri::Result<()> {
-    let window = WebviewWindowBuilder::new(manager, "viewer", WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(manager, "viewer", WebviewUrl::App("index.html".into()))
         .title("")
         .inner_size(1100.0, 760.0)
         .min_inner_size(600.0, 420.0)
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
         .theme(Some(tauri::Theme::Dark))
-        .background_color(tauri::window::Color(22, 22, 24, 255))
-        .build()?;
+        .background_color(tauri::window::Color(22, 22, 24, 255));
+    #[cfg(debug_assertions)]
+    let builder = if cache::qa_root().is_some() { builder.incognito(true) } else { builder };
+    let window = builder.build()?;
     #[cfg(target_os = "macos")]
     hide_native_window_buttons(&window);
     #[cfg(not(target_os = "macos"))]
@@ -199,6 +203,9 @@ struct AppInfo {
     cache_dir: String,
     log_dir: String,
     db_path: String,
+    #[cfg(debug_assertions)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    qa_directory: Option<String>,
 }
 
 #[tauri::command]
@@ -209,6 +216,13 @@ fn app_info() -> AppInfo {
         cache_dir: cache::cache_dir().display().to_string(),
         log_dir: cache::logs_dir().display().to_string(),
         db_path: cache::db_path().display().to_string(),
+        #[cfg(debug_assertions)]
+        qa_directory: if std::env::var("PHOTO_BROWSER_QA_IMPORT_SAMPLE").as_deref() == Ok("1") {
+            cache::qa_root().and_then(|root| {
+                let dir = root.join("sample-library").canonicalize().ok()?;
+                (dir.is_dir() && dir.starts_with(&root)).then(|| dir.display().to_string())
+            })
+        } else { None },
     }
 }
 

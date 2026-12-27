@@ -3,7 +3,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Facets, Filter, MediaItem, QueryResult } from "./types";
+import type { Facets, Filter, MediaItem, QueryResult, ScanSummary } from "./types";
 
 /** 弹出系统目录选择框，返回所选目录（取消返回 null） */
 export async function pickDirectory(): Promise<string | null> {
@@ -12,8 +12,8 @@ export async function pickDirectory(): Promise<string | null> {
 }
 
 /** 扫描目录并建立索引；进度通过 scan-progress / scan-done 事件上报 */
-export function scanDirectory(path: string): Promise<number> {
-  return invoke<number>("scan_directory", { path });
+export function scanDirectory(path: string): Promise<ScanSummary> {
+  return invoke<ScanSummary>("scan_directory", { path });
 }
 
 /** 请求取消正在进行的扫描 */
@@ -32,6 +32,7 @@ export interface AppInfo {
   cache_dir: string;
   log_dir: string;
   db_path: string;
+  qa_directory?: string; // explicit debug-only sample import
 }
 
 /** 运行环境与各目录地址（诊断用） */
