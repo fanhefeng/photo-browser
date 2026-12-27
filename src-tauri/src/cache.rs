@@ -31,7 +31,6 @@ fn app_dir_name() -> &'static str {
     }
 }
 
-/// 缓存根目录（可再生数据：缩略图/预览图）。例：macOS `~/Library/Caches/<app>`
 /// Disposable, explicitly marked QA root. This override is compiled out of
 /// release builds. Keeping the resolved path in OnceLock avoids per-thumbnail I/O.
 #[cfg(debug_assertions)]
@@ -41,10 +40,11 @@ pub fn qa_root() -> Option<PathBuf> {
         let root = PathBuf::from(std::env::var_os("PHOTO_BROWSER_QA_ROOT")?);
         assert!(root.is_absolute() && root.is_dir(), "QA root must be an existing absolute directory");
         assert_eq!(fs::read_to_string(root.join(".photo-browser-qa")).ok().as_deref(), Some("photo-browser-qa"), "QA root marker required");
-        Some(root)
+        Some(root.canonicalize().expect("QA root canonicalization failed"))
     }).clone()
 }
 
+/// 缓存根目录（可再生数据：缩略图/预览图）。例：macOS `~/Library/Caches/<app>`
 pub fn cache_dir() -> PathBuf {
     #[cfg(debug_assertions)]
     if let Some(root) = qa_root() { return root.join("cache"); }

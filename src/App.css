@@ -182,7 +182,7 @@ input {
 .search:focus-within .search__icon {
   color: var(--text-dim);
 }
-.search:has(.search__input:focus-visible) {
+.search:focus-within {
   box-shadow: inset 0 -2px var(--accent);
 }
 .search__input {

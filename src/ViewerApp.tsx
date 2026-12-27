@@ -53,6 +53,7 @@ export default function ViewerApp() {
   const [empty, setEmpty] = useState(false);
   const [opening, setOpening] = useState(true);
   const openingRef = useRef(true);
+  const [openRevision, setOpenRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   // 1:1（实际像素）对应的 scale；由 ViewerStage 在图片加载/窗口变化时上报
   const [scale100, setScale100] = useState<number | null>(null);
@@ -98,6 +99,7 @@ export default function ViewerApp() {
       if (seq !== openSeq.current) return; // 过期响应，用户已打开了别的文件
       detailCache.current.clear();
       setItems(s.items);
+      setOpenRevision(seq);
       setIndex(s.index);
       setEmpty(s.items.length === 0);
       setError(null);
@@ -256,7 +258,7 @@ export default function ViewerApp() {
     return () => {
       alive = false;
     };
-  }, [showInfo, current?.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showInfo, current?.path, openRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 相邻照片预热（WebView 会缓存 asset 响应，切换即显）
   useEffect(() => {
@@ -308,10 +310,10 @@ export default function ViewerApp() {
           {!current ? (
             <div className="media-error" role={error ? "alert" : "status"}>{error ?? (opening ? t("grid.loading") : empty ? t("viewer.empty") : "")}</div>
           ) : current.kind === "video" ? (
-            <VideoStage key={current.path} src={videoSrc(current.path)} />
+            <VideoStage key={openRevision + ":" + current.path} src={videoSrc(current.path)} />
           ) : (
             <ViewerStage
-              key={current.path}
+              key={openRevision + ":" + current.path}
               item={current}
               zoomCtl={zoomCtl}
               scale100={scale100}

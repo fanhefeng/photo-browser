@@ -218,7 +218,10 @@ fn app_info() -> AppInfo {
         db_path: cache::db_path().display().to_string(),
         #[cfg(debug_assertions)]
         qa_directory: if std::env::var("PHOTO_BROWSER_QA_IMPORT_SAMPLE").as_deref() == Ok("1") {
-            cache::qa_root().map(|root| root.join("sample-library")).filter(|dir| dir.is_dir()).map(|dir| dir.display().to_string())
+            cache::qa_root().and_then(|root| {
+                let dir = root.join("sample-library").canonicalize().ok()?;
+                (dir.is_dir() && dir.starts_with(&root)).then(|| dir.display().to_string())
+            })
         } else { None },
     }
 }
